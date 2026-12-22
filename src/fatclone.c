@@ -436,8 +436,9 @@ void read_bitmap(char* device, file_system_info fs_info, unsigned long* bitmap, 
     progress_bar   prog;	/// progress_bar structure defined in progress.h
     progress_init(&prog, start, cluster_count, fs_info.totalblock, BITMAP, bit_size);
 
-    /// init bitmap
-    pc_init_bitmap(bitmap, 0xFF, total_sector);
+    /// init bitmap: all free. The sectors after the last whole cluster belong to
+    /// no file; marked used, they would tie a copy to the size of its source.
+    pc_init_bitmap(bitmap, 0x00, total_sector);
 
     /// A) B) C)
     block = mark_reserved_sectors(bitmap, block);
@@ -502,7 +503,7 @@ static unsigned long long get_used_block()
     fat_bitmap = pc_alloc_bitmap(total_sector);
     if (fat_bitmap == NULL)
         log_mesg(2, 1, 1, fs_opt.debug, "%s: bitmapalloc error\n", __FILE__);
-    pc_init_bitmap(fat_bitmap, 0xFF, total_sector);
+    pc_init_bitmap(fat_bitmap, 0x00, total_sector);
 
     /// A) B) C)
     block = mark_reserved_sectors(fat_bitmap, block);
@@ -537,12 +538,6 @@ static unsigned long long get_used_block()
         } else 
             log_mesg(2, 0, 0, fs_opt.debug, "%s: error fs\n", __FILE__);
     }
-
-    while(block < total_sector){
-        pc_set_bit(block, fat_bitmap, total_block);
-        block++;
-    }
-
 
     for (block = 0; block < total_sector; block++)
     {
