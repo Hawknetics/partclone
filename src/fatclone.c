@@ -155,16 +155,31 @@ unsigned long long get_cluster_count()
     return cluster_count;
 }
 
+/// read from the FAT. A failed read does not move the position: going on would take
+/// this cluster and every later one as free. So try again, then stop.
+static int read_fat(void* buf, size_t size)
+{
+    int rd = 0;
+    int tries = 4;
+
+    do {
+        rd = read(ret, buf, size);
+    } while (rd == -1 && --tries > 0);
+    if (rd == -1)
+        log_mesg(0, 1, 1, fs_opt.debug, "%s: read FAT error: %s\n", __FILE__, strerror(errno));
+    return rd;
+}
+
 /// read 12-bit value, buffering or consuming buffered nibble
 int read12(uint16_t* out) {
     uint16_t buffer;
     int rd;
     if (nibble == 0xFF) {
-        rd = read(ret, &buffer, 2);
+        rd = read_fat(&buffer, 2);
         nibble = buffer >> 12;
         *out = buffer & 0xFFF;
     } else {
-        rd = read(ret, &buffer, 1);
+        rd = read_fat(&buffer, 1);
         *out = (buffer & 0xFF) << 4 | nibble;
         nibble = 0xFF;
     }
@@ -188,12 +203,12 @@ int check_fat_status() {
 
     if (FS == FAT_16){
         /// FAT[0] contains BPB_Media code
-        rd = read(ret, &Fat16_Entry, sizeof(Fat16_Entry));
+        rd = read_fat(&Fat16_Entry, sizeof(Fat16_Entry));
         log_mesg(2, 0, 0, fs_opt.debug, "%s: Media %x\n", __FILE__, Fat16_Entry);
         if (rd == -1)
             log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat16_Entry error\n", __FILE__);
         /// FAT[1] is set for FAT16/FAT32 for dirty/error volume flag
-        rd = read(ret, &Fat16_Entry, sizeof(Fat16_Entry));
+        rd = read_fat(&Fat16_Entry, sizeof(Fat16_Entry));
         if (rd == -1)
             log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat16_Entry error\n", __FILE__);
         if (Fat16_Entry & 0x8000)
@@ -208,11 +223,11 @@ int check_fat_status() {
 
     } else if (FS == FAT_32) {
         /// FAT[0] contains BPB_Media
-        rd = read(ret, &Fat32_Entry, sizeof(Fat32_Entry));
+        rd = read_fat(&Fat32_Entry, sizeof(Fat32_Entry));
         if (rd == -1)
             log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat32_Entry error\n", __FILE__);
         /// FAT[1] is set for FAT16/FAT32 for dirty volume flag
-        rd = read(ret, &Fat32_Entry, sizeof(Fat32_Entry));
+        rd = read_fat(&Fat32_Entry, sizeof(Fat32_Entry));
         if (rd == -1)
             log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat32_Entry error\n", __FILE__);
         if (Fat32_Entry & 0x08000000)
@@ -311,7 +326,7 @@ unsigned long long check_fat32_entry(unsigned long* fat_bitmap, unsigned long lo
     int rd = 0;
     unsigned long long i = 0;
 
-    rd = read(ret, &Fat32_Entry, sizeof(Fat32_Entry));
+    rd = read_fat(&Fat32_Entry, sizeof(Fat32_Entry));
     if (rd == -1)
         log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat32_Entry error\n", __FILE__);
     if (Fat32_Entry  == 0x0FFFFFF7) { /// bad FAT32 cluster
@@ -338,7 +353,7 @@ unsigned long long check_fat16_entry(unsigned long* fat_bitmap, unsigned long lo
     uint16_t Fat16_Entry = 0;
     int rd = 0;
     unsigned long long i = 0;
-    rd = read(ret, &Fat16_Entry, sizeof(Fat16_Entry));
+    rd = read_fat(&Fat16_Entry, sizeof(Fat16_Entry));
     if (rd == -1)
         log_mesg(2, 0, 0, fs_opt.debug, "%s: read Fat16_Entry error\n", __FILE__);
     if (Fat16_Entry  == 0xFFF7) { /// bad FAT16 cluster
